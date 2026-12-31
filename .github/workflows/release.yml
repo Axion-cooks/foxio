@@ -1,11 +1,8 @@
 name: Release
 
-# Publishes the Google-flavor AAB to the Play beta track when a version tag is pushed.
-# Can also be run manually against a tag that already exists: the workflow definition comes
-# from the default branch, the source that gets built comes from the tag.
+# Upstream Goodtime Google Play AAB release workflow (manual only).
+# Disabled automatic tag trigger because Foxio publishes signed GitHub Release APKs directly.
 on:
-  push:
-    tags: ['*.*.*']
   workflow_dispatch:
     inputs:
       tag:
