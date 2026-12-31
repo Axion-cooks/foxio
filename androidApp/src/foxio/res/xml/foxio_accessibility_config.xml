@@ -23,4 +23,4 @@
     android:canRetrieveWindowContent="true"
     android:description="@string/foxio_accessibility_desc"
     android:notificationTimeout="80"
-    android:packageNames="com.instagram.android,com.google.android.youtube,com.android.settings,com.google.android.packageinstaller,com.android.packageinstaller" />
+    android:packageNames="com.instagram.android,com.google.android.youtube,com.android.settings,com.google.android.packageinstaller,com.android.packageinstaller,com.miui.securitycenter,com.oplus.safecenter,com.coloros.safecenter,com.samsung.android.lool,com.huawei.systemmanager,com.vivo.permissionmanager,com.iqoo.secure" />

@@ -169,6 +169,8 @@ class FoxioAccessibilityService :
                 BlockerPolicy.evaluateShortFormSurface(
                     packageName = pkg,
                     isShortFormUiVisible = isReelsVisible,
+                    timerState = timerData.runtime.state,
+                    timerType = timerData.runtime.type,
                     unlockPassRemainingMs = unlockRemainingMs,
                     settings = blockerSettings,
                 )
@@ -196,6 +198,8 @@ class FoxioAccessibilityService :
                 BlockerPolicy.evaluateShortFormSurface(
                     packageName = pkg,
                     isShortFormUiVisible = isShortsVisible,
+                    timerState = timerData.runtime.state,
+                    timerType = timerData.runtime.type,
                     unlockPassRemainingMs = unlockRemainingMs,
                     settings = blockerSettings,
                 )
@@ -426,6 +430,13 @@ class FoxioAccessibilityService :
                 "com.android.settings",
                 "com.google.android.packageinstaller",
                 "com.android.packageinstaller",
+                "com.miui.securitycenter",
+                "com.oplus.safecenter",
+                "com.coloros.safecenter",
+                "com.samsung.android.lool",
+                "com.huawei.systemmanager",
+                "com.vivo.permissionmanager",
+                "com.iqoo.secure",
             )
         private const val MAX_BFS_NODES = 320
         private const val MAX_BFS_DEPTH = 18

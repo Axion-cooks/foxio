@@ -65,10 +65,14 @@ object BlockerPolicy {
     fun evaluateShortFormSurface(
         packageName: String,
         isShortFormUiVisible: Boolean,
+        timerState: TimerState,
+        timerType: TimerType,
         unlockPassRemainingMs: Long,
         settings: FoxioBlockerSettings,
     ): BlockDecision {
         if (unlockPassRemainingMs > 0L || !isShortFormUiVisible) return BlockDecision.ALLOWED
+        val shouldBlock = settings.alwaysBlockShortForm || isFocusBlockingActive(timerState, timerType, settings)
+        if (!shouldBlock) return BlockDecision.ALLOWED
         return when {
             packageName == INSTAGRAM_PKG && settings.blockInstagramReels -> BlockDecision.BLOCK_SHORTS_REELS
             packageName == YOUTUBE_PKG && settings.blockYouTubeShorts -> BlockDecision.BLOCK_SHORTS_REELS
@@ -80,10 +84,10 @@ object BlockerPolicy {
         screenText: String?,
         timerState: TimerState,
         timerType: TimerType,
-        unlockPassRemainingMs: Long,
+        @Suppress("UNUSED_PARAMETER") unlockPassRemainingMs: Long,
         settings: FoxioBlockerSettings,
     ): BlockDecision {
-        if (!settings.antiTamperSettingsGuard || unlockPassRemainingMs > 0L) {
+        if (!settings.antiTamperSettingsGuard) {
             return BlockDecision.ALLOWED
         }
         if (!isFocusBlockingActive(timerState, timerType, settings)) {

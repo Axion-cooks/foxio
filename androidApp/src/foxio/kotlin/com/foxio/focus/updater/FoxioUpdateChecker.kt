@@ -64,7 +64,7 @@ object FoxioUpdateVerifier {
         if (cur.preRelease != null && cand.preRelease == null) return true
         if (cur.preRelease == null && cand.preRelease != null) return false
         if (cur.preRelease != null && cand.preRelease != null) {
-            return cand.preRelease > cur.preRelease
+            return comparePreRelease(cur.preRelease, cand.preRelease) > 0
         }
         return false
     }
@@ -72,14 +72,38 @@ object FoxioUpdateVerifier {
     private data class Semver(val core: IntArray, val preRelease: String?)
 
     private fun parseSemver(raw: String): Semver? {
-        val trimmed = raw.trim().removePrefix("v").removePrefix("V")
+        val trimmed = raw.trim().removePrefix("v").removePrefix("V").substringBefore('+')
         if (trimmed.isEmpty()) return null
         val hyphenIdx = trimmed.indexOf('-')
         val coreStr = if (hyphenIdx >= 0) trimmed.substring(0, hyphenIdx) else trimmed
-        val pre = if (hyphenIdx >= 0) trimmed.substring(hyphenIdx + 1) else null
+        val pre = if (hyphenIdx >= 0) trimmed.substring(hyphenIdx + 1).takeIf { it.isNotEmpty() } else null
         val parts = coreStr.split('.').map { it.toIntOrNull() ?: return null }
         val padded = intArrayOf(parts.getOrElse(0) { 0 }, parts.getOrElse(1) { 0 }, parts.getOrElse(2) { 0 })
         return Semver(padded, pre)
+    }
+
+    /** SemVer 2.0.0 §11.4 prerelease precedence: positive if [candidate] > [current]. */
+    private fun comparePreRelease(
+        current: String,
+        candidate: String,
+    ): Int {
+        val curParts = current.split('.')
+        val candParts = candidate.split('.')
+        val limit = minOf(curParts.size, candParts.size)
+        for (i in 0 until limit) {
+            val curId = curParts[i]
+            val candId = candParts[i]
+            if (curId == candId) continue
+            val curNum = curId.takeIf { it.isNotEmpty() && it.all { ch -> ch in '0'..'9' } }?.toBigIntegerOrNull()
+            val candNum = candId.takeIf { it.isNotEmpty() && it.all { ch -> ch in '0'..'9' } }?.toBigIntegerOrNull()
+            return when {
+                curNum != null && candNum != null -> candNum.compareTo(curNum)
+                curNum != null -> 1
+                candNum != null -> -1
+                else -> candId.compareTo(curId)
+            }
+        }
+        return candParts.size.compareTo(curParts.size)
     }
 
     fun selectBestAsset(
@@ -122,6 +146,20 @@ object FoxioUpdateVerifier {
         }
         return valid
     }
+
+    fun requireAndVerifySha256(
+        file: File,
+        expectedSha256: String?,
+    ): Boolean {
+        val normalized = expectedSha256?.trim().orEmpty()
+        if (!SHA256_HEX_REGEX.matches(normalized)) {
+            if (file.exists()) file.delete()
+            return false
+        }
+        return verifyAndCleanupOnMismatch(file, normalized)
+    }
+
+    private val SHA256_HEX_REGEX = Regex("^[a-fA-F0-9]{64}$")
 
     fun validateArchiveIdentity(
         expectedPackage: String,
@@ -224,6 +262,7 @@ class AndroidFoxioUpdaterBridge(
             return FoxioUpdateState.Failed("Untrusted download host for ${picked.name}.")
         }
         val expectedSha = FoxioUpdateVerifier.extractSha256ForAsset(notes, picked.name, picked.sha256Digest)
+            ?: return FoxioUpdateState.Failed("Release $tag is missing a SHA-256 checksum. Aborting update.")
         return FoxioUpdateState.UpdateAvailable(
             latestVersion = tag,
             notes = notes,
@@ -281,6 +320,10 @@ class AndroidFoxioUpdaterBridge(
     override fun downloadAndVerify() {
         val current = _state.value as? FoxioUpdateState.UpdateAvailable ?: return
         val expectedSha = current.expectedSha256
+        if (expectedSha.isNullOrBlank()) {
+            _state.value = FoxioUpdateState.Failed("Missing SHA-256 checksum for release. Aborting install.")
+            return
+        }
         if (!FoxioUpdateVerifier.isAllowedDownloadUrl(current.downloadUrl)) {
             _state.value = FoxioUpdateState.Failed("Untrusted download URL.")
             return
@@ -320,12 +363,8 @@ class AndroidFoxioUpdaterBridge(
                             return@launch
                         }
 
-                        val hasExpectedSha = !expectedSha.isNullOrBlank()
-                        if (hasExpectedSha) {
-                            val shaOk = FoxioUpdateVerifier.verifyAndCleanupOnMismatch(targetApk, expectedSha)
-                            if (!shaOk) {
-                                return@runCatching FoxioUpdateState.Failed("SHA-256 verification failed. Deleted file.")
-                            }
+                        if (!FoxioUpdateVerifier.requireAndVerifySha256(targetApk, expectedSha)) {
+                            return@runCatching FoxioUpdateState.Failed("SHA-256 verification failed or missing. Deleted file.")
                         }
 
                         if (!verifyApkIdentity(targetApk)) {
@@ -336,7 +375,7 @@ class AndroidFoxioUpdaterBridge(
                         FoxioUpdateState.ReadyToInstall(
                             apkPath = targetApk.absolutePath,
                             version = current.latestVersion,
-                            shaVerified = hasExpectedSha,
+                            shaVerified = true,
                         )
                     }.getOrElse { err ->
                         if (targetApk.exists()) targetApk.delete()

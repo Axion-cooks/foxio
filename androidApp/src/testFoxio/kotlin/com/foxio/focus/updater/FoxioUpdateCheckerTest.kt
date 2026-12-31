@@ -31,6 +31,12 @@ class FoxioUpdateCheckerTest {
         assertTrue(FoxioUpdateVerifier.isNewerVersion(current = "1.9.0", candidate = "1.10.0"))
         assertTrue(FoxioUpdateVerifier.isNewerVersion(current = "v3.3.0", candidate = "v3.4.0"))
         assertTrue(FoxioUpdateVerifier.isNewerVersion(current = "3.4.0-beta1", candidate = "3.4.0"))
+        assertTrue(FoxioUpdateVerifier.isNewerVersion(current = "3.4.0-alpha.2", candidate = "3.4.0-alpha.10"))
+        assertFalse(FoxioUpdateVerifier.isNewerVersion(current = "3.4.0-alpha.10", candidate = "3.4.0-alpha.2"))
+        assertTrue(FoxioUpdateVerifier.isNewerVersion(current = "3.4.0-alpha.1", candidate = "3.4.0-alpha.1.1"))
+        assertTrue(FoxioUpdateVerifier.isNewerVersion(current = "3.4.0-alpha.1", candidate = "3.4.0-beta.1"))
+        assertTrue(FoxioUpdateVerifier.isNewerVersion(current = "3.4.0-1", candidate = "3.4.0-alpha"))
+        assertFalse(FoxioUpdateVerifier.isNewerVersion(current = "3.4.0+build.1", candidate = "3.4.0+build.2"))
         assertFalse(FoxioUpdateVerifier.isNewerVersion(current = "3.4.0", candidate = "3.4.0-beta2"))
         assertFalse(FoxioUpdateVerifier.isNewerVersion(current = "3.4.0", candidate = "3.3.9"))
     }
@@ -66,6 +72,35 @@ class FoxioUpdateCheckerTest {
         val okBad = FoxioUpdateVerifier.verifyAndCleanupOnMismatch(tmpApk, expectedSha256 = "0".repeat(64))
         assertFalse(okBad)
         assertFalse(tmpApk.exists())
+    }
+
+    @Test
+    fun `requireAndVerifySha256 fails closed and deletes apk when digest is missing or malformed`() {
+        val missingShaApk = File.createTempFile("foxio-upd-null-", ".apk")
+        missingShaApk.writeText("unverified-bytes")
+        assertFalse(FoxioUpdateVerifier.requireAndVerifySha256(missingShaApk, expectedSha256 = null))
+        assertFalse(missingShaApk.exists())
+
+        val blankShaApk = File.createTempFile("foxio-upd-blank-", ".apk")
+        blankShaApk.writeText("unverified-bytes")
+        assertFalse(FoxioUpdateVerifier.requireAndVerifySha256(blankShaApk, expectedSha256 = "   "))
+        assertFalse(blankShaApk.exists())
+
+        val malformedShaApk = File.createTempFile("foxio-upd-bad-", ".apk")
+        malformedShaApk.writeText("unverified-bytes")
+        assertFalse(FoxioUpdateVerifier.requireAndVerifySha256(malformedShaApk, expectedSha256 = "not-a-sha"))
+        assertFalse(malformedShaApk.exists())
+
+        val validApk = File.createTempFile("foxio-upd-ok-", ".apk")
+        validApk.writeText("verified-bytes")
+        val validSha =
+            MessageDigest
+                .getInstance("SHA-256")
+                .digest(validApk.readBytes())
+                .joinToString("") { "%02x".format(it) }
+        assertTrue(FoxioUpdateVerifier.requireAndVerifySha256(validApk, expectedSha256 = validSha))
+        assertTrue(validApk.exists())
+        validApk.delete()
     }
 
     @Test

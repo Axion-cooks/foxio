@@ -85,12 +85,62 @@ class BlockerPolicyTest {
             ),
         )
         assertEquals(
+            BlockDecision.ALLOWED,
+            BlockerPolicy.evaluateShortFormSurface(
+                packageName = "com.instagram.android",
+                isShortFormUiVisible = true,
+                timerState = TimerState.RUNNING,
+                timerType = TimerType.BREAK,
+                unlockPassRemainingMs = 0L,
+                settings = defaultSettings.copy(alwaysBlockShortForm = false),
+            ),
+        )
+        assertEquals(
             BlockDecision.BLOCK_SHORTS_REELS,
             BlockerPolicy.evaluateShortFormSurface(
                 packageName = "com.instagram.android",
                 isShortFormUiVisible = true,
+                timerState = TimerState.RUNNING,
+                timerType = TimerType.BREAK,
                 unlockPassRemainingMs = 0L,
-                settings = defaultSettings,
+                settings = defaultSettings.copy(alwaysBlockShortForm = true),
+            ),
+        )
+    }
+
+    @Test
+    fun `idle timer allows shorts unless alwaysBlockShortForm is enabled`() {
+        assertEquals(
+            BlockDecision.ALLOWED,
+            BlockerPolicy.evaluateShortFormSurface(
+                packageName = "com.google.android.youtube",
+                isShortFormUiVisible = true,
+                timerState = TimerState.RESET,
+                timerType = TimerType.FOCUS,
+                unlockPassRemainingMs = 0L,
+                settings = defaultSettings.copy(alwaysBlockShortForm = false),
+            ),
+        )
+        assertEquals(
+            BlockDecision.BLOCK_SHORTS_REELS,
+            BlockerPolicy.evaluateShortFormSurface(
+                packageName = "com.google.android.youtube",
+                isShortFormUiVisible = true,
+                timerState = TimerState.RESET,
+                timerType = TimerType.FOCUS,
+                unlockPassRemainingMs = 0L,
+                settings = defaultSettings.copy(alwaysBlockShortForm = true),
+            ),
+        )
+        assertEquals(
+            BlockDecision.ALLOWED,
+            BlockerPolicy.evaluateShortFormSurface(
+                packageName = "com.google.android.youtube",
+                isShortFormUiVisible = true,
+                timerState = TimerState.RESET,
+                timerType = TimerType.FOCUS,
+                unlockPassRemainingMs = 0L,
+                settings = defaultSettings.copy(alwaysBlockShortForm = true, blockYouTubeShorts = false),
             ),
         )
     }
@@ -112,8 +162,10 @@ class BlockerPolicyTest {
             BlockerPolicy.evaluateShortFormSurface(
                 packageName = "com.instagram.android",
                 isShortFormUiVisible = true,
+                timerState = TimerState.RUNNING,
+                timerType = TimerType.FOCUS,
                 unlockPassRemainingMs = 120_000L,
-                settings = defaultSettings,
+                settings = defaultSettings.copy(alwaysBlockShortForm = true),
             ),
         )
     }
@@ -137,6 +189,16 @@ class BlockerPolicyTest {
                 timerState = TimerState.RUNNING,
                 timerType = TimerType.FOCUS,
                 unlockPassRemainingMs = 0L,
+                settings = defaultSettings,
+            ),
+        )
+        assertEquals(
+            BlockDecision.BLOCK_SETTINGS_TAMPER,
+            BlockerPolicy.evaluateSettingsScreen(
+                screenText = "Foxio Force stop Accessibility",
+                timerState = TimerState.RUNNING,
+                timerType = TimerType.FOCUS,
+                unlockPassRemainingMs = 300_000L,
                 settings = defaultSettings,
             ),
         )
