@@ -37,8 +37,12 @@ import com.apps.adrcotfas.goodtime.data.local.LocalDataRepository
 import com.apps.adrcotfas.goodtime.data.settings.SettingsRepository
 import com.apps.adrcotfas.goodtime.platform.BlockerBridge
 import com.apps.adrcotfas.goodtime.platform.BlockerPermissionStatus
+import com.apps.adrcotfas.goodtime.platform.FocusNoiseMode
 import com.apps.adrcotfas.goodtime.platform.InstalledAppInfo
+import com.apps.adrcotfas.goodtime.platform.StudySharePayload
+import com.foxio.focus.audio.FoxioNoiseEngine
 import com.foxio.focus.overlay.FloatingTimerPillService
+import com.foxio.focus.share.StudyCardSharer
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +64,7 @@ class AndroidFoxioBlockerBridge(
 ) : BlockerBridge {
     private var observerStarted = false
     private val isAppForeground = MutableStateFlow(true)
+    private val noiseEngine = FoxioNoiseEngine()
 
     override fun setAppForeground(inForeground: Boolean) {
         isAppForeground.value = inForeground
@@ -88,12 +93,17 @@ class AndroidFoxioBlockerBridge(
                 }.collectLatest { (data, settings, inForeground) ->
                     val blockerSettings = settings.foxioBlocker
 
+                    val cal = Calendar.getInstance()
+                    val minuteOfDay = cal.get(Calendar.HOUR_OF_DAY) * 60 + cal.get(Calendar.MINUTE)
+                    val isoDay = calendarDayToIso(cal.get(Calendar.DAY_OF_WEEK))
                     val shouldBlock =
                         BlockerPolicy.isFocusBlockingActive(
                             timerState = data.runtime.state,
                             timerType = data.runtime.type,
                             settings = blockerSettings,
-                        )
+                            currentMinuteOfDay = minuteOfDay,
+                            isoDayOfWeek = isoDay,
+                        ) || blockerSettings.dailyAppBudgetsMinutes.isNotEmpty() || blockerSettings.scheduleEnabled
                     if (shouldBlock && UsageStatsTracker.hasUsageAccess(context)) {
                         runCatching {
                             ContextCompat.startForegroundService(
@@ -136,7 +146,58 @@ class AndroidFoxioBlockerBridge(
             accessibilityEnabled = accessibilityEnabled,
             overlayGranted = overlayGranted,
             ignoringBatteryOptimizations = ignoringBattery,
+            oemBatteryHint = resolveOemBatteryHint(),
         )
+    }
+
+    override fun setNoiseMode(mode: FocusNoiseMode) {
+        noiseEngine.setMode(mode)
+    }
+
+    override fun getNoiseMode(): FocusNoiseMode = noiseEngine.currentMode
+
+    override fun shareStudyCard(payload: StudySharePayload) {
+        ioScope.launch {
+            val appearance = settingsRepository.settings.first().foxioAppearance
+            withContext(Dispatchers.Main.immediate) {
+                runCatching {
+                    StudyCardSharer.share(context, payload, appearance)
+                }
+            }
+        }
+    }
+
+    private fun resolveOemBatteryHint(): String? {
+        val m = Build.MANUFACTURER.lowercase()
+        return when {
+            m.contains("xiaomi") || m.contains("redmi") || m.contains("poco") ->
+                "MIUI / HyperOS: Enable Autostart & set Battery Saver to No restrictions"
+
+            m.contains("oppo") || m.contains("realme") || m.contains("oneplus") ->
+                "ColorOS / OxygenOS: Enable Auto-launch & Allow background activity"
+
+            m.contains("vivo") || m.contains("iqoo") ->
+                "FuntouchOS: Allow High background power consumption & Autostart"
+
+            m.contains("samsung") ->
+                "One UI: Add Foxio to Never sleeping apps in Device Care"
+
+            m.contains("huawei") || m.contains("honor") ->
+                "EMUI / MagicOS: Set App Launch to Manage manually"
+
+            else -> null
+        }
+    }
+
+    private fun calendarDayToIso(calendarDay: Int): Int = when (calendarDay) {
+        Calendar.MONDAY -> 1
+        Calendar.TUESDAY -> 2
+        Calendar.WEDNESDAY -> 3
+        Calendar.THURSDAY -> 4
+        Calendar.FRIDAY -> 5
+        Calendar.SATURDAY -> 6
+        Calendar.SUNDAY -> 7
+        else -> 1
     }
 
     override suspend fun getInstalledUserApps(): List<InstalledAppInfo> = withContext(Dispatchers.IO) {

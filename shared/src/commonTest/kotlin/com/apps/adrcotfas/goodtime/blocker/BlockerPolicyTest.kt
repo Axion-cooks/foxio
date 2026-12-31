@@ -213,4 +213,77 @@ class BlockerPolicyTest {
             ),
         )
     }
+
+    @Test
+    fun `scheduled focus window handles daytime and overnight ranges`() {
+        val daytime =
+            defaultSettings.copy(
+                scheduleEnabled = true,
+                scheduleStartMinuteOfDay = 6 * 60,
+                scheduleEndMinuteOfDay = 10 * 60,
+                scheduleDaysOfWeek = setOf(1, 2, 3),
+            )
+        assertEquals(true, BlockerPolicy.isScheduledFocusActive(7 * 60, isoDayOfWeek = 1, settings = daytime))
+        assertEquals(false, BlockerPolicy.isScheduledFocusActive(11 * 60, isoDayOfWeek = 1, settings = daytime))
+        assertEquals(false, BlockerPolicy.isScheduledFocusActive(7 * 60, isoDayOfWeek = 7, settings = daytime))
+
+        val overnight =
+            defaultSettings.copy(
+                scheduleEnabled = true,
+                scheduleStartMinuteOfDay = 22 * 60,
+                scheduleEndMinuteOfDay = 6 * 60,
+                scheduleDaysOfWeek = setOf(1),
+            )
+        assertEquals(true, BlockerPolicy.isScheduledFocusActive(23 * 60, isoDayOfWeek = 1, settings = overnight))
+        assertEquals(true, BlockerPolicy.isScheduledFocusActive(2 * 60, isoDayOfWeek = 1, settings = overnight))
+        assertEquals(false, BlockerPolicy.isScheduledFocusActive(12 * 60, isoDayOfWeek = 1, settings = overnight))
+    }
+
+    @Test
+    fun `daily budget blocks app when cap reached unless token pass active`() {
+        val budgeted =
+            defaultSettings.copy(
+                dailyAppBudgetsMinutes = mapOf("com.instagram.android" to 20),
+            )
+        assertEquals(
+            BlockDecision.ALLOWED,
+            BlockerPolicy.evaluateDailyBudget("com.instagram.android", usedMinutesToday = 19, unlockPassRemainingMs = 0L, settings = budgeted),
+        )
+        assertEquals(
+            BlockDecision.BLOCK_APP,
+            BlockerPolicy.evaluateDailyBudget("com.instagram.android", usedMinutesToday = 20, unlockPassRemainingMs = 0L, settings = budgeted),
+        )
+        assertEquals(
+            BlockDecision.ALLOWED,
+            BlockerPolicy.evaluateDailyBudget("com.instagram.android", usedMinutesToday = 45, unlockPassRemainingMs = 60_000L, settings = budgeted),
+        )
+        assertEquals(
+            BlockDecision.ALLOWED,
+            BlockerPolicy.evaluateDailyBudget("org.wikipedia", usedMinutesToday = 90, unlockPassRemainingMs = 0L, settings = budgeted),
+        )
+    }
+
+    @Test
+    fun `localized tamper markers trigger protection`() {
+        assertEquals(
+            BlockDecision.BLOCK_SETTINGS_TAMPER,
+            BlockerPolicy.evaluateSettingsScreen(
+                screenText = "Foxio जबरन बंद करें",
+                timerState = TimerState.RUNNING,
+                timerType = TimerType.FOCUS,
+                unlockPassRemainingMs = 0L,
+                settings = defaultSettings,
+            ),
+        )
+        assertEquals(
+            BlockDecision.BLOCK_SETTINGS_TAMPER,
+            BlockerPolicy.evaluateSettingsScreen(
+                screenText = "Foxio Forzar detención",
+                timerState = TimerState.RUNNING,
+                timerType = TimerType.FOCUS,
+                unlockPassRemainingMs = 0L,
+                settings = defaultSettings,
+            ),
+        )
+    }
 }

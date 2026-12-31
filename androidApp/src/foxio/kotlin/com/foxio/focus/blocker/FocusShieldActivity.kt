@@ -45,7 +45,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -56,6 +55,7 @@ import com.apps.adrcotfas.goodtime.data.foxio.FoxioRepository
 import com.apps.adrcotfas.goodtime.data.settings.SettingsRepository
 import com.apps.adrcotfas.goodtime.ui.FoxioHourglassMark
 import com.apps.adrcotfas.goodtime.ui.FoxioTheme
+import com.apps.adrcotfas.goodtime.ui.LocalFoxioPalette
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
 
@@ -177,8 +177,9 @@ private fun ShieldScreenContent(
     onSpendToken: () -> Unit,
     onApproveStudyChannel: () -> Unit,
 ) {
+    val palette = LocalFoxioPalette.current
     Box(
-        modifier = Modifier.fillMaxSize().background(Color(0xFF09090B)).padding(28.dp),
+        modifier = Modifier.fillMaxSize().background(palette.background).padding(28.dp),
         contentAlignment = Alignment.Center,
     ) {
         Column(
@@ -186,7 +187,7 @@ private fun ShieldScreenContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            FoxioHourglassMark(modifier = Modifier.size(64.dp), color = Color(0xFFFAFAFA))
+            FoxioHourglassMark(modifier = Modifier.size(64.dp), color = palette.foreground)
             Spacer(Modifier.height(4.dp))
             Text(
                 text =
@@ -198,7 +199,7 @@ private fun ShieldScreenContent(
                 },
                 fontSize = 22.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFFFAFAFA),
+                color = palette.foreground,
                 textAlign = TextAlign.Center,
             )
             Text(
@@ -217,7 +218,7 @@ private fun ShieldScreenContent(
                         "$blockedApp is locked during $activeTag (staying locked even when paused)."
                 },
                 fontSize = 14.sp,
-                color = Color(0xFF94A3B8),
+                color = palette.muted,
                 textAlign = TextAlign.Center,
             )
 
@@ -227,7 +228,7 @@ private fun ShieldScreenContent(
                 onClick = onBackToFocus,
                 modifier = Modifier.fillMaxWidth().height(50.dp),
                 shape = RoundedCornerShape(14.dp),
-                colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFFAFAFA), contentColor = Color(0xFF09090B)),
+                colors = ButtonDefaults.buttonColors(containerColor = palette.foreground, contentColor = palette.background),
             ) {
                 Text("Back to Foxio", fontWeight = FontWeight.SemiBold)
             }
@@ -238,7 +239,7 @@ private fun ShieldScreenContent(
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     shape = RoundedCornerShape(14.dp),
                 ) {
-                    Text("Mark \"$channelName\" as Study", color = Color(0xFF38BDF8))
+                    Text("Mark \"$channelName\" as Study", color = palette.accentBreak)
                 }
             }
 
@@ -251,7 +252,7 @@ private fun ShieldScreenContent(
                 ) {
                     Text(
                         "Spend 1 Token · Unlock ${unlockMinutes}m ($tokenBalance left)",
-                        color = Color(0xFFF97316),
+                        color = palette.accentWasted,
                     )
                 }
             }

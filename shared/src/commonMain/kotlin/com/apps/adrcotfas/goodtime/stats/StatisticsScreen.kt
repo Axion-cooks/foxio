@@ -245,6 +245,7 @@ fun StatisticsScreen(
                                         onSelectScreenTimeDay = foxioReportViewModel::selectScreenTimeDay,
                                         onSelectRange = foxioReportViewModel::selectRange,
                                         onRequestUsageAccess = foxioReportViewModel::openUsageAccessSettings,
+                                        onShareReport = foxioReportViewModel::shareStudyCard,
                                         modifier = Modifier.fillMaxSize(),
                                     )
 
@@ -274,9 +275,9 @@ fun StatisticsScreen(
                         dragHandle = {
                             DragHandle(
                                 buttonText = stringResource(Res.string.main_save),
-                                isEnabled = uiState.canSave && uiState.isPro,
+                                isEnabled = uiState.canSave && (uiState.isPro || isFoxio()),
                                 buttonIcon =
-                                if (uiState.isPro) {
+                                if (uiState.isPro || isFoxio()) {
                                     null
                                 } else {
                                     {

@@ -27,6 +27,7 @@ import com.apps.adrcotfas.goodtime.data.foxio.StudyChannelEntity
 import com.apps.adrcotfas.goodtime.data.settings.SettingsRepository
 import com.apps.adrcotfas.goodtime.platform.BlockerBridge
 import com.apps.adrcotfas.goodtime.platform.BlockerPermissionStatus
+import com.apps.adrcotfas.goodtime.platform.FocusNoiseMode
 import com.apps.adrcotfas.goodtime.platform.InstalledAppInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -53,6 +54,7 @@ data class BlockUiState(
     val installedApps: List<InstalledAppInfo> = emptyList(),
     val studyChannels: List<StudyChannelEntity> = emptyList(),
     val permissions: BlockerPermissionStatus = BlockerPermissionStatus(),
+    val noiseMode: FocusNoiseMode = FocusNoiseMode.OFF,
 )
 
 class BlockViewModel(
@@ -63,6 +65,7 @@ class BlockViewModel(
 ) : ViewModel() {
     private val installedAppsFlow = MutableStateFlow<List<InstalledAppInfo>>(emptyList())
     private val permissionFlow = MutableStateFlow(BlockerPermissionStatus())
+    private val noiseModeFlow = MutableStateFlow(blockerBridge.getNoiseMode())
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val tickerFlow =
@@ -88,6 +91,7 @@ class BlockViewModel(
             foxioRepository.observeStudyChannels(),
             installedAppsFlow,
             permissionFlow,
+            noiseModeFlow,
             tickerFlow,
         ) { values ->
             val wallet = values[0] as com.apps.adrcotfas.goodtime.data.foxio.TokenWalletEntity
@@ -99,6 +103,7 @@ class BlockViewModel(
             @Suppress("UNCHECKED_CAST")
             val apps = values[3] as List<InstalledAppInfo>
             val perms = values[4] as BlockerPermissionStatus
+            val noise = values[5] as FocusNoiseMode
             val blocker = appSettings.foxioBlocker
             val remaining =
                 FocusTokenCalculator.unlockRemainingMs(
@@ -119,6 +124,7 @@ class BlockViewModel(
                 installedApps = apps,
                 studyChannels = channels,
                 permissions = perms,
+                noiseMode = noise,
             )
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BlockUiState())
 
@@ -171,6 +177,26 @@ class BlockViewModel(
     fun removeStudyChannel(channelKey: String) {
         viewModelScope.launch {
             foxioRepository.removeStudyChannel(channelKey)
+        }
+    }
+
+    fun setNoiseMode(mode: FocusNoiseMode) {
+        blockerBridge.setNoiseMode(mode)
+        noiseModeFlow.value = mode
+    }
+
+    fun setAppDailyBudget(
+        packageName: String,
+        budgetMinutes: Int?,
+    ) {
+        updateBlockerSettings { current ->
+            val next = current.dailyAppBudgetsMinutes.toMutableMap()
+            if (budgetMinutes == null || budgetMinutes <= 0) {
+                next.remove(packageName)
+            } else {
+                next[packageName] = budgetMinutes
+            }
+            current.copy(dailyAppBudgetsMinutes = next)
         }
     }
 

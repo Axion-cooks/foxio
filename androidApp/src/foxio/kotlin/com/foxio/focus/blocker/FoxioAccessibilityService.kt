@@ -108,9 +108,39 @@ class FoxioAccessibilityService :
                 passDurationMs = wallet.unlockDurationMs,
             )
         val timerData = timerManager.timerData.value
+        val cal = java.util.Calendar.getInstance()
+        val minuteOfDay = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+        val isoDay =
+            when (cal.get(java.util.Calendar.DAY_OF_WEEK)) {
+                java.util.Calendar.MONDAY -> 1
+                java.util.Calendar.TUESDAY -> 2
+                java.util.Calendar.WEDNESDAY -> 3
+                java.util.Calendar.THURSDAY -> 4
+                java.util.Calendar.FRIDAY -> 5
+                java.util.Calendar.SATURDAY -> 6
+                java.util.Calendar.SUNDAY -> 7
+                else -> 1
+            }
+        val scheduleActive = BlockerPolicy.isScheduledFocusActive(minuteOfDay, isoDay, blockerSettings)
+        val effectiveTimerState =
+            if (scheduleActive) {
+                com.apps.adrcotfas.goodtime.bl.TimerState.RUNNING
+            } else {
+                timerData.runtime.state
+            }
+        val effectiveTimerType =
+            if (scheduleActive) {
+                com.apps.adrcotfas.goodtime.bl.TimerType.FOCUS
+            } else {
+                timerData.runtime.type
+            }
         val activeTag =
-            timerData.getLabelName().let {
-                if (it == Label.DEFAULT_LABEL_NAME) "Focus" else it
+            if (scheduleActive && timerData.runtime.state != com.apps.adrcotfas.goodtime.bl.TimerState.RUNNING) {
+                "Schedule"
+            } else {
+                timerData.getLabelName().let {
+                    if (it == Label.DEFAULT_LABEL_NAME) "Focus" else it
+                }
             }
 
         // Snapshot synchronously on the Accessibility callback before any coroutine switch
@@ -120,8 +150,8 @@ class FoxioAccessibilityService :
             val decision =
                 BlockerPolicy.evaluateSettingsScreen(
                     screenText = snapshot.combinedText,
-                    timerState = timerData.runtime.state,
-                    timerType = timerData.runtime.type,
+                    timerState = effectiveTimerState,
+                    timerType = effectiveTimerType,
                     unlockPassRemainingMs = unlockRemainingMs,
                     settings = blockerSettings,
                 )
@@ -142,8 +172,8 @@ class FoxioAccessibilityService :
             val appDecision =
                 BlockerPolicy.evaluateApp(
                     packageName = pkg,
-                    timerState = timerData.runtime.state,
-                    timerType = timerData.runtime.type,
+                    timerState = effectiveTimerState,
+                    timerType = effectiveTimerType,
                     unlockPassRemainingMs = unlockRemainingMs,
                     settings = blockerSettings,
                 )
@@ -169,8 +199,8 @@ class FoxioAccessibilityService :
                 BlockerPolicy.evaluateShortFormSurface(
                     packageName = pkg,
                     isShortFormUiVisible = isReelsVisible,
-                    timerState = timerData.runtime.state,
-                    timerType = timerData.runtime.type,
+                    timerState = effectiveTimerState,
+                    timerType = effectiveTimerType,
                     unlockPassRemainingMs = unlockRemainingMs,
                     settings = blockerSettings,
                 )
@@ -198,8 +228,8 @@ class FoxioAccessibilityService :
                 BlockerPolicy.evaluateShortFormSurface(
                     packageName = pkg,
                     isShortFormUiVisible = isShortsVisible,
-                    timerState = timerData.runtime.state,
-                    timerType = timerData.runtime.type,
+                    timerState = effectiveTimerState,
+                    timerType = effectiveTimerType,
                     unlockPassRemainingMs = unlockRemainingMs,
                     settings = blockerSettings,
                 )
@@ -219,8 +249,8 @@ class FoxioAccessibilityService :
 
             val focusBlockingActive =
                 BlockerPolicy.isFocusBlockingActive(
-                    timerState = timerData.runtime.state,
-                    timerType = timerData.runtime.type,
+                    timerState = effectiveTimerState,
+                    timerType = effectiveTimerType,
                     settings = blockerSettings,
                 )
             if (!focusBlockingActive || unlockRemainingMs > 0L) {
@@ -440,7 +470,7 @@ class FoxioAccessibilityService :
             )
         private const val MAX_BFS_NODES = 320
         private const val MAX_BFS_DEPTH = 18
-        private const val YOUTUBE_DEBOUNCE_MS = 3_000L
+        private const val YOUTUBE_DEBOUNCE_MS = 1_200L
         private const val SHIELD_COOLDOWN_MS = 1_500L
     }
 }

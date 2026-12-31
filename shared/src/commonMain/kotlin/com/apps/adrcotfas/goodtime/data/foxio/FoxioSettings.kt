@@ -94,11 +94,24 @@ data class FoxioBlockerSettings(
     val keepLockedOnPause: Boolean = true,
     val unlockRegularAppsOnBreak: Boolean = true,
     val onboardingPackagesSelected: Boolean = false,
+    val frictionUnlockEnabled: Boolean = false,
+    val scheduleEnabled: Boolean = false,
+    val scheduleStartMinuteOfDay: Int = DEFAULT_SCHEDULE_START_MINUTE,
+    val scheduleEndMinuteOfDay: Int = DEFAULT_SCHEDULE_END_MINUTE,
+    val scheduleDaysOfWeek: Set<Int> = DEFAULT_SCHEDULE_DAYS,
+    val dailyAppBudgetsMinutes: Map<String, Int> = emptyMap(),
 ) {
     fun validated(): FoxioBlockerSettings = copy(
         minutesPerToken = minutesPerToken.coerceIn(MIN_MINUTES_PER_TOKEN, MAX_MINUTES_PER_TOKEN),
         unlockMinutesPerToken = unlockMinutesPerToken.coerceIn(MIN_UNLOCK_MINUTES, MAX_UNLOCK_MINUTES),
         dailyFocusGoalMinutes = dailyFocusGoalMinutes.coerceIn(MIN_DAILY_GOAL_MINUTES, MAX_DAILY_GOAL_MINUTES),
+        scheduleStartMinuteOfDay = scheduleStartMinuteOfDay.coerceIn(0, 1439),
+        scheduleEndMinuteOfDay = scheduleEndMinuteOfDay.coerceIn(0, 1439),
+        scheduleDaysOfWeek = scheduleDaysOfWeek.filter { it in 1..7 }.toSet(),
+        dailyAppBudgetsMinutes =
+        dailyAppBudgetsMinutes
+            .filterValues { it > 0 }
+            .mapValues { (_, mins) -> mins.coerceIn(MIN_BUDGET_MINUTES, MAX_BUDGET_MINUTES) },
     )
 
     companion object {
@@ -111,6 +124,11 @@ data class FoxioBlockerSettings(
         const val MAX_UNLOCK_MINUTES = 30
         const val MIN_DAILY_GOAL_MINUTES = 15
         const val MAX_DAILY_GOAL_MINUTES = 720
+        const val DEFAULT_SCHEDULE_START_MINUTE = 6 * 60
+        const val DEFAULT_SCHEDULE_END_MINUTE = 10 * 60
+        const val MIN_BUDGET_MINUTES = 5
+        const val MAX_BUDGET_MINUTES = 360
+        val DEFAULT_SCHEDULE_DAYS: Set<Int> = setOf(1, 2, 3, 4, 5, 6)
 
         val DEFAULT_DISTRACTING_PACKAGES: Set<String> =
             setOf(

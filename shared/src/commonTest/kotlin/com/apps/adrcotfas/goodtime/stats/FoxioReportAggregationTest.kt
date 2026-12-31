@@ -91,5 +91,13 @@ class FoxioReportAggregationTest {
                 timeZone = TimeZone.UTC,
             )
         assertEquals(30, thirtyDayReport.chartBars.size)
+        assertEquals(28, thirtyDayReport.heatmapDays.size)
+        assertEquals(42, todayReport.estimatedReclaimedMinutes)
+        assertEquals(1, todayReport.bestStreakDays)
+        assertEquals("Today", formatRelativeDayLabel(today, today))
+        assertEquals("Yesterday", formatRelativeDayLabel(LocalDate.parse("2026-12-04"), today))
+        assertEquals("Dec 1", formatRelativeDayLabel(LocalDate.parse("2026-12-01"), today))
+        assertEquals(1, FoxioReportAggregator.screenTimeDayOptions(FoxioReportRange.TODAY).size)
+        assertEquals(8, FoxioReportAggregator.screenTimeDayOptions(FoxioReportRange.SEVEN_DAYS).size)
     }
 }

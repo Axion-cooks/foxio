@@ -57,9 +57,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.apps.adrcotfas.goodtime.platform.FocusNoiseMode
 import com.apps.adrcotfas.goodtime.ui.FoxioGroupedCard
 import com.apps.adrcotfas.goodtime.ui.FoxioRow
 import com.apps.adrcotfas.goodtime.ui.FoxioSectionHeader
+import com.apps.adrcotfas.goodtime.ui.FoxioSegmentedControl
 import com.apps.adrcotfas.goodtime.ui.LocalFoxioPalette
 import org.koin.compose.viewmodel.koinViewModel
 
@@ -71,6 +73,9 @@ fun BlockScreen(
     val palette = LocalFoxioPalette.current
     var showAppPicker by remember { mutableStateOf(false) }
     var showChannelDialog by remember { mutableStateOf(false) }
+    var showBudgetDialog by remember { mutableStateOf(false) }
+    var showScheduleDialog by remember { mutableStateOf(false) }
+    var pendingFrictionAction by remember { mutableStateOf<Triple<String, String, () -> Unit>?>(null) }
 
     LifecycleResumeEffect(Unit) {
         viewModel.refreshAppsAndPermissions()
@@ -133,7 +138,17 @@ fun BlockScreen(
                         }
                         Spacer(Modifier.height(12.dp))
                         Button(
-                            onClick = { viewModel.spendToken() },
+                            onClick = {
+                                if (state.settings.frictionUnlockEnabled) {
+                                    pendingFrictionAction =
+                                        Triple(
+                                            "Spend 1 Focus Token?",
+                                            "You'll unlock distracting apps for ${state.unlockMinutesPerToken} minutes.",
+                                        ) { viewModel.spendToken() }
+                                } else {
+                                    viewModel.spendToken()
+                                }
+                            },
                             enabled = state.tokenBalance > 0 && state.unlockRemainingMs == 0L,
                             modifier = Modifier.fillMaxWidth().height(46.dp),
                             shape = RoundedCornerShape(12.dp),
@@ -212,7 +227,17 @@ fun BlockScreen(
                             Switch(
                                 checked = state.settings.antiTamperSettingsGuard,
                                 onCheckedChange = { checked ->
-                                    viewModel.updateBlockerSettings { it.copy(antiTamperSettingsGuard = checked) }
+                                    if (!checked && state.settings.frictionUnlockEnabled) {
+                                        pendingFrictionAction =
+                                            Triple(
+                                                "Disable Anti-Tamper?",
+                                                "Turning this off allows Force Stop during focus sessions.",
+                                            ) {
+                                                viewModel.updateBlockerSettings { it.copy(antiTamperSettingsGuard = false) }
+                                            }
+                                    } else {
+                                        viewModel.updateBlockerSettings { it.copy(antiTamperSettingsGuard = checked) }
+                                    }
                                 },
                             )
                         },
@@ -220,7 +245,62 @@ fun BlockScreen(
                 }
             }
 
-            item { FoxioSectionHeader("Distracting Apps & Channels") }
+            item { FoxioSectionHeader("Focus Discipline & Audio") }
+
+            item {
+                FoxioGroupedCard {
+                    FoxioRow(
+                        title = "Focus Schedule",
+                        subtitle =
+                        if (state.settings.scheduleEnabled) {
+                            formatScheduleSummary(
+                                state.settings.scheduleStartMinuteOfDay,
+                                state.settings.scheduleEndMinuteOfDay,
+                                state.settings.scheduleDaysOfWeek.size,
+                            )
+                        } else {
+                            "Auto-lock apps during daily study hours"
+                        },
+                        onClick = { showScheduleDialog = true },
+                        trailing = {
+                            Switch(
+                                checked = state.settings.scheduleEnabled,
+                                onCheckedChange = { checked ->
+                                    viewModel.updateBlockerSettings { it.copy(scheduleEnabled = checked) }
+                                },
+                            )
+                        },
+                    )
+                    FoxioRow(
+                        title = "15s Friction Unlock",
+                        subtitle = "Adds a calm pause before spending tokens or disabling shield",
+                        trailing = {
+                            Switch(
+                                checked = state.settings.frictionUnlockEnabled,
+                                onCheckedChange = { checked ->
+                                    viewModel.updateBlockerSettings { it.copy(frictionUnlockEnabled = checked) }
+                                },
+                            )
+                        },
+                    )
+                    Column(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Column {
+                            Text("Focus Soundscape (0 KB assets)", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = palette.foreground)
+                            Text("Procedural noise synthesized live offline", fontSize = 12.sp, color = palette.muted)
+                        }
+                        FoxioSegmentedControl(
+                            options = FocusNoiseMode.entries.map { it to it.label },
+                            selected = state.noiseMode,
+                            onSelect = viewModel::setNoiseMode,
+                        )
+                    }
+                }
+            }
+
+            item { FoxioSectionHeader("Distracting Apps & Budgets") }
 
             item {
                 FoxioGroupedCard {
@@ -229,6 +309,17 @@ fun BlockScreen(
                         subtitle = "Remains locked if Focus is paused; unlocked on Break",
                         valueText = "${state.settings.distractingPackages.size} selected ›",
                         onClick = { showAppPicker = true },
+                    )
+                    FoxioRow(
+                        title = "Daily App Budgets",
+                        subtitle = "Auto-lock apps when daily minute limit is hit",
+                        valueText =
+                        if (state.settings.dailyAppBudgetsMinutes.isEmpty()) {
+                            "Set ›"
+                        } else {
+                            "${state.settings.dailyAppBudgetsMinutes.size} capped ›"
+                        },
+                        onClick = { showBudgetDialog = true },
                     )
                     FoxioRow(
                         title = "Approved Study Channels",
@@ -269,7 +360,7 @@ fun BlockScreen(
                     }
                     FoxioRow(
                         title = "Battery Optimization Exemption",
-                        subtitle = "Keeps shield & timer active on MIUI / ColorOS / OneUI",
+                        subtitle = state.permissions.oemBatteryHint ?: "Keeps shield & timer active in background",
                         valueText = if (state.permissions.ignoringBatteryOptimizations) "Unrestricted" else "Allow ›",
                         valueColor = if (state.permissions.ignoringBatteryOptimizations) palette.accentBreak else palette.accentWasted,
                         showDivider = false,
@@ -278,6 +369,46 @@ fun BlockScreen(
                 }
             }
         }
+    }
+
+    pendingFrictionAction?.let { (title, message, action) ->
+        FrictionCooldownDialog(
+            title = title,
+            message = message,
+            confirmLabel = "Confirm",
+            onDismiss = { pendingFrictionAction = null },
+            onConfirm = {
+                pendingFrictionAction = null
+                action()
+            },
+        )
+    }
+
+    if (showBudgetDialog) {
+        AppDailyBudgetDialog(
+            apps = state.installedApps,
+            budgets = state.settings.dailyAppBudgetsMinutes,
+            onSetBudget = viewModel::setAppDailyBudget,
+            onDismiss = { showBudgetDialog = false },
+        )
+    }
+
+    if (showScheduleDialog) {
+        ScheduleWindowDialog(
+            settings = state.settings,
+            onSave = { startMin, endMin, days ->
+                viewModel.updateBlockerSettings {
+                    it.copy(
+                        scheduleEnabled = true,
+                        scheduleStartMinuteOfDay = startMin,
+                        scheduleEndMinuteOfDay = endMin,
+                        scheduleDaysOfWeek = days,
+                    )
+                }
+                showScheduleDialog = false
+            },
+            onDismiss = { showScheduleDialog = false },
+        )
     }
 
     if (showAppPicker) {

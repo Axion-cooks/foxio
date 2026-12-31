@@ -25,6 +25,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.Typeface
@@ -40,6 +41,7 @@ import android.view.ViewConfiguration
 import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.TextView
+import androidx.compose.ui.graphics.toArgb
 import androidx.core.app.NotificationCompat
 import com.apps.adrcotfas.goodtime.MainActivity
 import com.apps.adrcotfas.goodtime.app.R
@@ -50,7 +52,16 @@ import com.apps.adrcotfas.goodtime.bl.getBaseTime
 import com.apps.adrcotfas.goodtime.bl.isActive
 import com.apps.adrcotfas.goodtime.bl.isPaused
 import com.apps.adrcotfas.goodtime.common.formatMillisToTime
+import com.apps.adrcotfas.goodtime.data.foxio.FoxioAppearanceSettings
 import com.apps.adrcotfas.goodtime.data.model.Label
+import com.apps.adrcotfas.goodtime.data.settings.SettingsRepository
+import com.apps.adrcotfas.goodtime.ui.FoxioThemeResolver
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import kotlin.math.abs
@@ -60,6 +71,13 @@ class FloatingTimerPillService :
     KoinComponent {
     private val timerManager: TimerManager by inject()
     private val timeProvider: TimeProvider by inject()
+    private val settingsRepository: SettingsRepository by inject()
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Volatile
+    private var cachedAppearance: FoxioAppearanceSettings = FoxioAppearanceSettings()
+    private var pillBackground: GradientDrawable? = null
 
     private var windowManager: WindowManager? = null
     private var pillContainer: LinearLayout? = null
@@ -90,7 +108,14 @@ class FloatingTimerPillService :
             stopSelf()
             return START_NOT_STICKY
         }
+        scope.launch {
+            settingsRepository.settings.collectLatest { appSettings ->
+                cachedAppearance = appSettings.foxioAppearance
+                applyThemeToPill()
+            }
+        }
         ensurePillAttached()
+        applyThemeToPill()
         handler.removeCallbacks(tickRunnable)
         handler.post(tickRunnable)
         return START_STICKY
@@ -113,6 +138,7 @@ class FloatingTimerPillService :
                 setColor(Color.parseColor("#E6141418"))
                 setStroke((1 * density).toInt().coerceAtLeast(1), Color.parseColor("#2EFFFFFF"))
             }
+        pillBackground = bg
 
         val dot =
             TextView(this).apply {
@@ -225,23 +251,34 @@ class FloatingTimerPillService :
         timeTextView = timeView
     }
 
+    private fun applyThemeToPill() {
+        val isSysDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val palette = FoxioThemeResolver.resolvePalette(cachedAppearance.background, isSysDark)
+        val density = resources.displayMetrics.density
+        val surfaceColor = palette.surface.copy(alpha = 0.94f).toArgb()
+        val strokeColor = palette.foreground.copy(alpha = 0.16f).toArgb()
+        pillBackground?.setColor(surfaceColor)
+        pillBackground?.setStroke((1 * density).toInt().coerceAtLeast(1), strokeColor)
+        timeTextView?.setTextColor(palette.foreground.toArgb())
+    }
+
     private fun updatePillText() {
         val data = timerManager.timerData.value
         if (!data.runtime.state.isActive) {
             stopSelf()
             return
         }
+        val isSysDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
+        val palette = FoxioThemeResolver.resolvePalette(cachedAppearance.background, isSysDark)
         val millis = data.getBaseTime(timeProvider).coerceAtLeast(0L)
         val isBreak = data.runtime.type != TimerType.FOCUS
         val isPaused = data.runtime.state.isPaused
         dotView?.setTextColor(
-            Color.parseColor(
-                when {
-                    isPaused -> "#94A3B8"
-                    isBreak -> "#38BDF8"
-                    else -> "#F97316"
-                },
-            ),
+            when {
+                isPaused -> palette.muted.toArgb()
+                isBreak -> cachedAppearance.breakColorArgb.toInt()
+                else -> palette.accentWasted.toArgb()
+            },
         )
         pillContainer?.alpha = if (isPaused) 0.78f else 1f
         val rawTag = data.getLabelName()
@@ -290,10 +327,12 @@ class FloatingTimerPillService :
 
     override fun onDestroy() {
         handler.removeCallbacks(tickRunnable)
+        scope.cancel()
         pillContainer?.let { view ->
             runCatching { windowManager?.removeView(view) }
         }
         pillContainer = null
+        pillBackground = null
         dotView = null
         timeTextView = null
         super.onDestroy()

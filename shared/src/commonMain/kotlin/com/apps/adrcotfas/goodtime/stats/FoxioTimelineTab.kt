@@ -30,15 +30,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.apps.adrcotfas.goodtime.data.foxio.ShieldEventEntity
@@ -79,16 +82,33 @@ fun FoxioTimelineTab(
 
     LazyColumn(
         modifier = modifier,
-        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 92.dp),
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 96.dp),
     ) {
         if (groupedByDay.isEmpty()) {
-            item {
-                Text(
-                    text = "No timeline activity yet. Completed sessions and shield blocks appear here.",
-                    fontSize = 13.5.sp,
-                    color = palette.muted,
-                    modifier = Modifier.padding(top = 24.dp),
-                )
+            item(key = "timeline_empty") {
+                Column(
+                    modifier =
+                    Modifier
+                        .fillMaxWidth()
+                        .padding(top = 24.dp)
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(palette.surface)
+                        .padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "No activity yet",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = palette.foreground,
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Completed focus sessions, breaks, and blocked distractions will appear here chronologically.",
+                        fontSize = 13.sp,
+                        color = palette.muted,
+                    )
+                }
             }
         }
         groupedByDay.entries.forEach { (date, items) ->
@@ -100,92 +120,177 @@ fun FoxioTimelineTab(
 
             item(key = "header_$date") {
                 Row(
-                    modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 8.dp),
+                    modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = if (date == today) "Today" else date.toString(),
-                        fontSize = 14.sp,
+                        text = formatRelativeDayLabel(date, today),
+                        fontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = palette.foreground,
                     )
                     Text(
                         text = "${formatMinutesCompact(dayFocusedMin)} focused · $dayBlockedCount shielded",
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         color = palette.muted,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
                     )
                 }
             }
 
-            items(items, key = { item ->
-                when (item) {
-                    is TimelineRailItem.SessionEntry -> "s_${item.session.id}_${item.timestampMs}"
-                    is TimelineRailItem.ShieldEntry -> "e_${item.event.id}_${item.timestampMs}"
-                }
-            }) { entry ->
+            itemsIndexed(
+                items = items,
+                key = { _, item ->
+                    when (item) {
+                        is TimelineRailItem.SessionEntry -> "s_${item.session.id}_${item.timestampMs}"
+                        is TimelineRailItem.ShieldEntry -> "e_${item.event.id}_${item.timestampMs}"
+                    }
+                },
+            ) { idx, entry ->
                 val ldt = Instant.fromEpochMilliseconds(entry.timestampMs).toLocalDateTime(tz)
-                val timeStr =
-                    "${ldt.hour.toString().padStart(2, '0')}:${ldt.minute.toString().padStart(2, '0')}"
+                val timeStr = "${ldt.hour.toString().padStart(2, '0')}:${ldt.minute.toString().padStart(2, '0')}"
+                val isLast = idx == items.lastIndex
 
-                val (dotColor, title, sub, trailing, trailingColor) =
+                val style =
                     when (entry) {
                         is TimelineRailItem.SessionEntry -> {
                             val s = entry.session
                             val lbl = if (s.label == Label.DEFAULT_LABEL_NAME) "Focus" else s.label
                             if (s.isWork) {
-                                Quint(
-                                    palette.foreground,
-                                    lbl,
-                                    timeStr,
-                                    formatMinutesCompact(s.duration.toInt()),
-                                    palette.foreground,
+                                RailRowStyle(
+                                    dotColor = palette.foreground,
+                                    title = lbl,
+                                    timeStr = timeStr,
+                                    badge = "Focus",
+                                    trailing = formatMinutesCompact(s.duration.toInt()),
+                                    accent = palette.foreground,
+                                    highlightPill = false,
                                 )
                             } else {
-                                Quint(
-                                    palette.accentBreak,
-                                    "Break",
-                                    timeStr,
-                                    formatMinutesCompact(s.duration.toInt()),
-                                    palette.accentBreak,
+                                RailRowStyle(
+                                    dotColor = palette.accentBreak,
+                                    title = "Break",
+                                    timeStr = timeStr,
+                                    badge = "Rest",
+                                    trailing = formatMinutesCompact(s.duration.toInt()),
+                                    accent = palette.accentBreak,
+                                    highlightPill = true,
                                 )
                             }
                         }
 
                         is TimelineRailItem.ShieldEntry -> {
                             val e = entry.event
-                            Quint(
-                                palette.accentWasted,
-                                e.detail.ifBlank { e.appName },
-                                timeStr,
-                                "Shielded",
-                                palette.accentWasted,
+                            RailRowStyle(
+                                dotColor = palette.accentWasted,
+                                title = e.detail.ifBlank { e.appName },
+                                timeStr = timeStr,
+                                badge = "Shielded",
+                                trailing = e.appName,
+                                accent = palette.accentWasted,
+                                highlightPill = true,
                             )
                         }
                     }
 
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(dotColor))
-                    Spacer(Modifier.width(12.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, color = palette.foreground)
-                        Text(sub, fontSize = 12.sp, color = palette.muted)
-                    }
-                    Text(trailing, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = trailingColor)
-                }
-                HorizontalDivider(thickness = 0.7.dp, color = palette.hairline)
+                TimelineRailRow(style = style, showConnector = !isLast)
             }
         }
     }
 }
 
-private data class Quint<A, B, C, D, E>(
-    val a: A,
-    val b: B,
-    val c: C,
-    val d: D,
-    val e: E,
+private data class RailRowStyle(
+    val dotColor: Color,
+    val title: String,
+    val timeStr: String,
+    val badge: String,
+    val trailing: String,
+    val accent: Color,
+    val highlightPill: Boolean,
 )
+
+@Composable
+private fun TimelineRailRow(
+    style: RailRowStyle,
+    showConnector: Boolean,
+) {
+    val palette = LocalFoxioPalette.current
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top,
+    ) {
+        Column(
+            modifier = Modifier.width(20.dp).padding(top = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(modifier = Modifier.size(9.dp).clip(CircleShape).background(style.dotColor))
+            if (showConnector) {
+                Box(
+                    modifier =
+                    Modifier
+                        .width(1.5.dp)
+                        .height(44.dp)
+                        .background(palette.hairline.copy(alpha = 0.85f)),
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Row(
+            modifier =
+            Modifier
+                .weight(1f)
+                .padding(vertical = 4.dp)
+                .clip(RoundedCornerShape(14.dp))
+                .background(palette.surface)
+                .padding(horizontal = 14.dp, vertical = 11.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = style.title,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = palette.foreground,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(top = 2.dp),
+                ) {
+                    Text(
+                        text = style.timeStr,
+                        fontSize = 11.5.sp,
+                        color = palette.muted,
+                        style = TextStyle(fontFeatureSettings = "tnum"),
+                    )
+                    if (style.highlightPill) {
+                        Text(
+                            text = style.badge,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = style.accent,
+                            modifier =
+                            Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(style.accent.copy(alpha = 0.14f))
+                                .padding(horizontal = 5.dp, vertical = 1.dp),
+                        )
+                    }
+                }
+            }
+            Text(
+                text = style.trailing,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = style.accent,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+            )
+        }
+    }
+}

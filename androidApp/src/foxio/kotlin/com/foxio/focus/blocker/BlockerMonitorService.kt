@@ -42,6 +42,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -60,8 +61,13 @@ class BlockerMonitorService :
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var monitorJob: Job? = null
+    private var settingsJob: Job? = null
     private var lastShieldElapsedMs: Long = 0L
     private var cachedForegroundPkg: String? = null
+    private var nullQueryStreak: Int = 0
+
+    @Volatile
+    private var cachedBlockerSettings = com.apps.adrcotfas.goodtime.data.foxio.FoxioBlockerSettings()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,34 +84,84 @@ class BlockerMonitorService :
     }
 
     private fun startMonitorLoopIfNeeded() {
+        if (settingsJob?.isActive != true) {
+            settingsJob =
+                scope.launch {
+                    settingsRepository.settings.collectLatest { appSettings ->
+                        cachedBlockerSettings = appSettings.foxioBlocker
+                    }
+                }
+        }
         if (monitorJob?.isActive == true) return
         monitorJob =
             scope.launch {
+                cachedBlockerSettings = settingsRepository.settings.first().foxioBlocker
                 while (isActive) {
                     val data = timerManager.timerData.value
-                    val blockerSettings = settingsRepository.settings.first().foxioBlocker
-                    if (!BlockerPolicy.isFocusBlockingActive(data.runtime.state, data.runtime.type, blockerSettings)) {
+                    val blockerSettings = cachedBlockerSettings
+                    val cal = java.util.Calendar.getInstance()
+                    val minuteOfDay = cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)
+                    val isoDay =
+                        when (cal.get(java.util.Calendar.DAY_OF_WEEK)) {
+                            java.util.Calendar.MONDAY -> 1
+                            java.util.Calendar.TUESDAY -> 2
+                            java.util.Calendar.WEDNESDAY -> 3
+                            java.util.Calendar.THURSDAY -> 4
+                            java.util.Calendar.FRIDAY -> 5
+                            java.util.Calendar.SATURDAY -> 6
+                            java.util.Calendar.SUNDAY -> 7
+                            else -> 1
+                        }
+                    val focusActive =
+                        BlockerPolicy.isFocusBlockingActive(
+                            timerState = data.runtime.state,
+                            timerType = data.runtime.type,
+                            settings = blockerSettings,
+                            currentMinuteOfDay = minuteOfDay,
+                            isoDayOfWeek = isoDay,
+                        )
+                    val hasBudgets = blockerSettings.dailyAppBudgetsMinutes.isNotEmpty()
+                    if (!focusActive && !hasBudgets && !blockerSettings.scheduleEnabled) {
                         stopSelf()
                         break
                     }
 
                     val unlockRemainingMs = foxioRepository.currentUnlockRemainingMs()
-                    val queriedPkg = UsageStatsTracker.queryForegroundPackage(this@BlockerMonitorService)
+                    val queriedPkg = UsageStatsTracker.queryForegroundPackage(this@BlockerMonitorService, lookbackMs = 180_000L)
                     if (queriedPkg != null) {
                         cachedForegroundPkg = queriedPkg
+                        nullQueryStreak = 0
+                    } else {
+                        nullQueryStreak++
+                        if (nullQueryStreak >= MAX_NULL_QUERY_STREAK) {
+                            cachedForegroundPkg = null
+                        }
                     }
                     val fgPkg = cachedForegroundPkg
                     val accessibilityActive = AndroidFoxioBlockerBridge.isAccessibilityServiceEnabled(this@BlockerMonitorService)
                     val skipScopedPkg = accessibilityActive && fgPkg in ACCESSIBILITY_SCOPED_PACKAGES
-                    if (fgPkg != null && fgPkg != packageName && !skipScopedPkg) {
+                    if (fgPkg != null && fgPkg != packageName) {
                         val decision =
-                            BlockerPolicy.evaluateApp(
-                                packageName = fgPkg,
-                                timerState = data.runtime.state,
-                                timerType = data.runtime.type,
-                                unlockPassRemainingMs = unlockRemainingMs,
-                                settings = blockerSettings,
-                            )
+                            when {
+                                !skipScopedPkg && focusActive && fgPkg in blockerSettings.distractingPackages && unlockRemainingMs == 0L ->
+                                    BlockDecision.BLOCK_APP
+
+                                hasBudgets && fgPkg in blockerSettings.dailyAppBudgetsMinutes -> {
+                                    val todayIso = SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date(System.currentTimeMillis()))
+                                    val usedMinutes =
+                                        foxioRepository.observeUsageSince(todayIso).first()
+                                            .firstOrNull { it.dateIso == todayIso && it.packageName == fgPkg }
+                                            ?.wastedMinutes ?: 0
+                                    BlockerPolicy.evaluateDailyBudget(
+                                        packageName = fgPkg,
+                                        usedMinutesToday = usedMinutes,
+                                        unlockPassRemainingMs = unlockRemainingMs,
+                                        settings = blockerSettings,
+                                    )
+                                }
+
+                                else -> BlockDecision.ALLOWED
+                            }
                         if (decision == BlockDecision.BLOCK_APP) {
                             launchShieldForApp(fgPkg, data.getLabelName())
                         }
@@ -182,6 +238,7 @@ class BlockerMonitorService :
     }
 
     override fun onDestroy() {
+        settingsJob?.cancel()
         monitorJob?.cancel()
         scope.cancel()
         super.onDestroy()
@@ -192,6 +249,7 @@ class BlockerMonitorService :
         private const val NOTIFICATION_ID = 4910
         private const val POLL_INTERVAL_MS = 1_500L
         private const val SHIELD_DEBOUNCE_MS = 2_000L
+        private const val MAX_NULL_QUERY_STREAK = 2
         private val ACCESSIBILITY_SCOPED_PACKAGES =
             setOf(
                 "com.instagram.android",

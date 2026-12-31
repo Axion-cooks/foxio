@@ -83,6 +83,7 @@ class FoxioReportViewModel(
     private val usageAccessGranted = MutableStateFlow(false)
     private val screenTimeAppsFlow = MutableStateFlow<List<AppScreenTimeInfo>>(emptyList())
     private val currentDateFlow = MutableStateFlow(today)
+    private var screenTimeJob: kotlinx.coroutines.Job? = null
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val uiState: StateFlow<FoxioReportUiState> =
@@ -143,16 +144,12 @@ class FoxioReportViewModel(
     fun selectRange(range: FoxioReportRange) {
         selectedRange.value = range
         selectedScreenTimeDayOffset.value = if (range == FoxioReportRange.TODAY) 0 else null
-        viewModelScope.launch {
-            loadScreenTime()
-        }
+        launchScreenTimeLoad()
     }
 
     fun selectScreenTimeDay(dayOffset: Int?) {
         selectedScreenTimeDayOffset.value = dayOffset
-        viewModelScope.launch {
-            loadScreenTime()
-        }
+        launchScreenTimeLoad()
     }
 
     fun refreshUsageStats() {
@@ -165,6 +162,14 @@ class FoxioReportViewModel(
             blockerBridge.syncTodayUsageStats()
             loadScreenTime()
         }
+    }
+
+    private fun launchScreenTimeLoad() {
+        screenTimeJob?.cancel()
+        screenTimeJob =
+            viewModelScope.launch {
+                loadScreenTime()
+            }
     }
 
     private suspend fun loadScreenTime() {
@@ -187,6 +192,21 @@ class FoxioReportViewModel(
 
     fun openUsageAccessSettings() {
         blockerBridge.openUsageAccessSettings()
+    }
+
+    fun shareStudyCard() {
+        val state = uiState.value
+        blockerBridge.shareStudyCard(
+            com.apps.adrcotfas.goodtime.platform.StudySharePayload(
+                rangeLabel = state.range.label,
+                focusedMinutes = state.summary.totalFocusedMinutes,
+                wastedMinutes = state.summary.totalWastedMinutes,
+                goalPercent = state.summary.goalPercent,
+                streakDays = state.streakDays,
+                blockedCount = state.summary.totalBlockedCount,
+                topSubjects = state.summary.subjectBreakdowns.take(4).map { it.labelName to it.focusedMinutes },
+            ),
+        )
     }
 
     private fun computeStreakDays(

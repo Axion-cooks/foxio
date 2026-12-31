@@ -34,16 +34,41 @@ object BlockerPolicy {
 
     private val tamperMarkers =
         listOf(
+            // English
             "force stop",
             "uninstall",
             "accessibility",
             "deactivate",
             "clear storage",
             "clear data",
+            "clear all data",
             "use foxio",
             "stop service",
             "turn off",
             "restricted settings",
+            // Hindi
+            "जबरन बंद",
+            "बंद करें",
+            "हटाएं",
+            "अनइंस्टॉल",
+            "एक्सेसिबिलिटी",
+            "डेटा साफ़ करें",
+            // Spanish
+            "forzar detención",
+            "desinstalar",
+            "accesibilidad",
+            "desactivar",
+            "borrar datos",
+            // French / German / Portuguese common Settings labels
+            "forcer l'arrêt",
+            "désinstaller",
+            "accessibilité",
+            "stopp erzwingen",
+            "deinstallieren",
+            "bedienungshilfen",
+            "forçar parada",
+            "desinstalar",
+            "acessibilidade",
         )
 
     fun evaluateApp(
@@ -106,7 +131,12 @@ object BlockerPolicy {
         timerState: TimerState,
         timerType: TimerType,
         settings: FoxioBlockerSettings,
+        currentMinuteOfDay: Int? = null,
+        isoDayOfWeek: Int? = null,
     ): Boolean {
+        if (currentMinuteOfDay != null && isoDayOfWeek != null && isScheduledFocusActive(currentMinuteOfDay, isoDayOfWeek, settings)) {
+            return true
+        }
         if (timerType != TimerType.FOCUS) {
             return !settings.unlockRegularAppsOnBreak && timerState == TimerState.RUNNING
         }
@@ -114,6 +144,40 @@ object BlockerPolicy {
             TimerState.RUNNING -> true
             TimerState.PAUSED -> settings.keepLockedOnPause
             TimerState.RESET, TimerState.FINISHED -> false
+        }
+    }
+
+    /** Evaluates scheduled focus windows (handles both daytime and overnight ranges). */
+    fun isScheduledFocusActive(
+        minuteOfDay: Int,
+        isoDayOfWeek: Int,
+        settings: FoxioBlockerSettings,
+    ): Boolean {
+        if (!settings.scheduleEnabled) return false
+        if (isoDayOfWeek !in settings.scheduleDaysOfWeek) return false
+        val start = settings.scheduleStartMinuteOfDay
+        val end = settings.scheduleEndMinuteOfDay
+        if (start == end) return false
+        return if (start < end) {
+            minuteOfDay in start until end
+        } else {
+            minuteOfDay >= start || minuteOfDay < end
+        }
+    }
+
+    /** Returns [BlockDecision.BLOCK_APP] when an app has reached its optional daily minute cap. */
+    fun evaluateDailyBudget(
+        packageName: String,
+        usedMinutesToday: Int,
+        unlockPassRemainingMs: Long,
+        settings: FoxioBlockerSettings,
+    ): BlockDecision {
+        if (unlockPassRemainingMs > 0L) return BlockDecision.ALLOWED
+        val budget = settings.dailyAppBudgetsMinutes[packageName] ?: return BlockDecision.ALLOWED
+        return if (budget > 0 && usedMinutesToday >= budget) {
+            BlockDecision.BLOCK_APP
+        } else {
+            BlockDecision.ALLOWED
         }
     }
 }

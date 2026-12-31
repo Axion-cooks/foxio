@@ -37,6 +37,24 @@ data class BlockerPermissionStatus(
     val accessibilityEnabled: Boolean = false,
     val overlayGranted: Boolean = false,
     val ignoringBatteryOptimizations: Boolean = false,
+    val oemBatteryHint: String? = null,
+)
+
+enum class FocusNoiseMode(val label: String) {
+    OFF("Off"),
+    BROWN("Brown"),
+    PINK("Pink"),
+    WHITE("White"),
+}
+
+data class StudySharePayload(
+    val rangeLabel: String,
+    val focusedMinutes: Int,
+    val wastedMinutes: Int,
+    val goalPercent: Int,
+    val streakDays: Int,
+    val blockedCount: Int,
+    val topSubjects: List<Pair<String, Int>>,
 )
 
 interface BlockerBridge {
@@ -52,6 +70,12 @@ interface BlockerBridge {
         startMs: Long,
         endMs: Long,
     ): List<AppScreenTimeInfo> = emptyList()
+
+    fun setNoiseMode(mode: FocusNoiseMode) = Unit
+
+    fun getNoiseMode(): FocusNoiseMode = FocusNoiseMode.OFF
+
+    fun shareStudyCard(payload: StudySharePayload) = Unit
 
     fun openUsageAccessSettings()
 

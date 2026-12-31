@@ -20,4 +20,5 @@
     <!--    The location where the database file is copied before exporting it-->
     <files-path name="tmp" path="tmp/" />
     <cache-path name="updates" path="updates/" />
+    <cache-path name="shared" path="shared/" />
 </paths>
